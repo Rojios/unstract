@@ -103,6 +103,12 @@ REDIS_PASSWORD = os.environ.get("REDIS_PASSWORD", "")
 REDIS_HOST = os.environ.get("REDIS_HOST", "localhost")
 REDIS_PORT = os.environ.get("REDIS_PORT", "6379")
 REDIS_DB = os.environ.get("REDIS_DB", "")
+# Redis DB for MCP server state (currently the billable-call budget). Defaults
+# to REDIS_DB, so out of the box MCP state shares the general cache DB and
+# nothing changes. It exists as a separate knob so MCP state can later be moved
+# to its own DB — for isolation, or so a cache flush does not reset in-flight
+# budget windows — without that becoming a breaking change.
+MCP_REDIS_DB = int(os.environ.get("MCP_REDIS_DB") or REDIS_DB or 0)
 SESSION_EXPIRATION_TIME_IN_SECOND = os.environ.get(
     "SESSION_EXPIRATION_TIME_IN_SECOND", 3600
 )
@@ -118,6 +124,12 @@ PATH_PREFIX = os.environ.get("PATH_PREFIX", "api/v1").strip("/")
 API_DEPLOYMENT_PATH_PREFIX = os.environ.get(
     "API_DEPLOYMENT_PATH_PREFIX", "deployment"
 ).strip("/")
+
+# Budget for billable MCP tool calls (LLM inference, indexing, pipeline runs),
+# counted per organization over a rolling window. Bounds how often an agent can
+# trigger paid work; it counts calls, not tokens — see mcp_server/spend_guard.py.
+MCP_BILLABLE_CALL_LIMIT = int(os.environ.get("MCP_BILLABLE_CALL_LIMIT", 50))
+MCP_BILLABLE_WINDOW_SECONDS = int(os.environ.get("MCP_BILLABLE_WINDOW_SECONDS", 3600))
 
 # Maximum file size for presigned URLs in API deployments (in MB)
 API_DEPL_PRESIGNED_URL_MAX_FILE_SIZE_MB = int(
@@ -379,6 +391,7 @@ SHARED_APPS = (
     "pipeline_v2",
     "platform_settings_v2",
     "api_v2",
+    "mcp_server",
     "usage_v2",
     "notification_v2",
     "prompt_studio.prompt_profile_manager_v2",
@@ -647,7 +660,9 @@ WHITELISTED_PATHS_LIST = [
     "/static",
 ]
 WHITELISTED_PATHS = [f"/{PATH_PREFIX}{PATH}" for PATH in WHITELISTED_PATHS_LIST]
-# White lists workflow-api-deployment path
+# White lists workflow-api-deployment path. This also covers the deployment MCP
+# server, which hangs off the same URL and authenticates with the deployment's
+# own API key rather than a session.
 WHITELISTED_PATHS.append(f"/{API_DEPLOYMENT_PATH_PREFIX}")
 
 # Whitelisting health check API
